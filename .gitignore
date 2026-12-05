@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+.venv/
+# Firmware, mining software, flash reads and local installation artifacts
+*.bin
+*.bit
+*.mcs
+*.svf
+*.jed
+*.partial
+*.elf
+*.elf.data
+*.run
+*.gz
+*.zip
+*.msi
+*.img
+*.dump
+AcornMiner
+AcornTribus
+acorn-backup-*/
+manifest.json
+SHA256SUMS
