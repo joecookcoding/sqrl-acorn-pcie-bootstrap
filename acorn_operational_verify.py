@@ -11,6 +11,7 @@ from pathlib import Path
 import signal
 import sys
 import time
+import tempfile
 
 sys.path.append(str(Path(__file__).resolve().parent))
 import acorn_backup as pci
@@ -33,7 +34,7 @@ def identity(dev):
     pci.require(not (dev / "driver").is_symlink(), "A driver owns this endpoint")
 
 
-def compare(bar, expected):
+def compare(bar, expected, capture_fd=None):
     def reg(off):
         return ctypes.c_uint32.from_buffer(bar, off)
 
@@ -89,13 +90,39 @@ def compare(bar, expected):
     pci.require(digest.hexdigest() == DIGEST, "Unexpected readback digest")
     pci.note(f"Verified {len(expected)} bytes at {SLOT:#010x}, SHA-256 {digest.hexdigest()}")
 
+    if capture_fd is not None:
+        capture_twice(read, capture_fd, expected)
+
+
+def capture_twice(read, fd, operational):
+    size, step = 32 << 20, 64 << 10
+    digest = hashlib.sha256()
+    for pass_number in (1, 2):
+        for address in range(0, size, step):
+            data = read(b'\x13' + address.to_bytes(4, 'big'), step)
+            pci.require(len(data) == step, f"Short read at {address:#x}")
+            if SLOT <= address < SLOT + len(operational):
+                start = address - SLOT
+                want = operational[start:start+step]
+                pci.require(data[:len(want)] == want, "Unexpected operational slot contents")
+            if pass_number == 1:
+                pci.require(os.pwrite(fd, data, address) == step, "Short capture write")
+                digest.update(data)
+            else:
+                pci.require(os.pread(fd, step, address) == data, f"Readbacks differ at {address:#x}")
+    os.fsync(fd)
+    pci.note(f"Verified two complete {size}-byte reads; SHA-256 {digest.hexdigest()}")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bdf", type=pci.pci_device, required=True, metavar="BDF")
-    dev = parser.parse_args().bdf
+    parser.add_argument("--image", type=Path, default=IMAGE, help="pinned operational binary")
+    parser.add_argument("--full-dump", type=Path, help="new path for two matched 32 MiB reads")
+    args = parser.parse_args()
+    dev = args.bdf
     pci.require(os.geteuid() == 0 and sys.byteorder == "little", "Requires root on a little-endian Linux host")
-    expected = IMAGE.read_bytes()
+    expected = args.image.read_bytes()
     pci.require(len(expected) == 2281320 and hashlib.sha256(expected).hexdigest() == DIGEST,
                 "Local operational image differs from the pinned release")
     def interrupted(signum, frame):
@@ -116,16 +143,23 @@ def main():
         original = pci.read_command(cfg)
         pci.require(not original & pci.MASTER, "Bus mastering already enabled")
         identity(dev)
+        capture = None
+        if args.full_dump:
+            if os.path.lexists(args.full_dump):
+                parser.error("Full dump destination exists")
+            capture = stack.enter_context(tempfile.NamedTemporaryFile(dir=args.full_dump.parent))
         try:
             if not original & pci.MEM:
                 pci.set_command(cfg, original | pci.MEM)
-            pci.supervised(compare, bar, expected)
+            pci.supervised(compare, bar, expected, capture.fileno() if capture else None)
         finally:
             current = pci.read_command(cfg)
             pci.require(current in (original, original | pci.MEM), "Concurrent PCI COMMAND change")
             if current != original:
                 pci.set_command(cfg, original)
             pci.note(f"PCI COMMAND restored/verified {original:#06x}")
+        if capture:
+            os.link(capture.name, args.full_dump)  # exclusive publication after restoration
 
 
 if __name__ == '__main__':

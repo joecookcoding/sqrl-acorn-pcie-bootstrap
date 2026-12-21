@@ -14,7 +14,7 @@ This repository contains the host tools and the procedure used for that conversi
 ## Start here
 
 1. [Check compatibility and follow the programming procedure](docs/programming.md). The installer accepts one known original **whole-flash digest**, one replacement image, and one stock boot layout. A matching card label or PCI ID alone is insufficient.
-2. [Read the recovery instructions before programming](docs/recovery.md). A backup is useful only while a working interface can reach the chip. Losing the PCIe endpoint can require physical recovery.
+2. [Read the recovery instructions before programming](docs/recovery.md). A backup is useful only while a working interface can reach the chip. The controlled cold-power procedure establishes whether the operational endpoint returns.
 3. [Compare your results with the hardware record](docs/evidence.md). For compatibility reports, share the model, PCI IDs, hashes and failing step. Keep full-chip dumps private.
 4. [Follow the AI accelerator experiments](docs/experiments.md). Audio DSP, quantized inference and speculative decoding are planned work.
 
